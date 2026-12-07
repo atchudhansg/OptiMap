@@ -1,70 +1,64 @@
 # OptiMap
 
-**A compiler that lowers LLVM IR to a custom 24-bit Processor-in-Memory (pPIM) ISA, searching loop, layout and tile strategies and mapping matrices to `(Bank, Row, Offset)`.**
+**A C++ course prototype exploring parts of a compiler-to-processor-in-memory (pPIM) workflow: it inspects a sample LLVM IR file, generates a simplified 24-bit instruction stream from hard-coded matrix dimensions, maps generated row indices to `(Bank, Row, Offset)`, and estimates instruction costs.**
 
-> Course project: built for the Compiler Design coursework hackathon, VIT Chennai, [Spring 2025].
+> Course project: built for the Compiler Design coursework hackathon, VIT Chennai, Spring 2025.
 
 ```
-C++ matmul ─▶ LLVM IR ─▶ pPIM IR ─▶ Strategy search ─▶ Cost model ─▶ Memory mapping ─▶ 24-bit ISA
-                                    (loops, layouts,   (lookup →      (Bank, Row,        (hex + physical
-                                     tile sizes)        heuristic →    Offset)             address trace)
-                                          ▲             MLP)
-                                          └──── execution cost logged, history + model updated ────┘
+Sample LLVM IR ─▶ Regex inspection
+Hard-coded dimensions ─▶ Synthetic PROG/EXE records ─▶ 24-bit encoding + address mapping
+                                                   └──▶ Heuristic cost estimate ─▶ JSON history / MLP update
 ```
 
 ## What it does
 
-- **Lowers LLVM IR to a 24-bit pPIM ISA** through a pPIM-specific IR that sits between LLVM IR and code generation.
-- **Searches strategies per operation.** It generates every valid combination of loop order, layout and tile size for a matrix operation, filters out semantically invalid ones, and picks the lowest-cost candidate.
-- **Estimates cost in three tiers.** It checks recorded history first, then a heuristic estimator, then a small MLP for strategies it has never seen.
-- **Maps memory to the hardware.** Logical matrix accesses become `(Bank, Row, Offset)` addresses compatible with row-parallel pPIM execution.
-- **Keeps a feedback loop.** Execution cost is logged, and strategy history and the cost model are updated from it.
-
-Every emitted instruction is logged with its type, hex encoding and physical address, so the generated code can be inspected end to end.
+- **Inspects sample LLVM IR.** A small regex-based frontend reports selected `load`, `mul` and `store` instructions; it does not transform LLVM IR.
+- **Generates a simplified instruction stream.** The current driver uses hard-coded matrix dimensions to generate simulated `PROG` and `EXE` records, then encodes them into a custom 24-bit format.
+- **Maps generated row indices.** The prototype maps an instruction's encoded row field to a simple `(Bank, Row, Offset)` tuple; it does not model or execute physical pPIM hardware.
+- **Estimates and records costs.** A heuristic counts instructions and row changes. The driver stores this estimate in JSON and updates a small MLP used to score candidates.
+- **Exposes the output for inspection.** Each generated instruction is printed with its type, hex encoding and mapped address.
 
 ## Pipeline
 
-1. **Input:** compile C++ matrix code to LLVM IR, parse matrix operations and extract shapes.
-2. **IR:** convert parsed operations into pPIM-specific IR instructions.
-3. **Strategy generation:** enumerate loop orders, layouts and tile sizes, and filter invalid ones.
-4. **Cost estimation:** look up known strategies in `nss_memory.json`, fall back to the heuristic estimator, then to the MLP. Select the lowest-cost strategy.
-5. **Memory mapping:** map logical access to `(Bank, Row, Offset)`.
-6. **Code emission:** encode IR into 24-bit binary instructions and log them.
-7. **Feedback:** log execution cost and update strategy history and the cost model.
-8. **Output:** emit the instruction stream and save memory and logs.
+1. **Input inspection:** read `matrix_mul.ll` and report selected load, multiply and store instructions.
+2. **Synthetic instruction generation:** use dimensions currently defined in `main.cpp` to generate a simplified instruction sequence; these dimensions are not extracted from the LLVM IR.
+3. **Cost scoring:** consult saved costs or score the configured candidate with the MLP, then estimate its instruction and row-switch cost.
+4. **Address mapping and encoding:** encode generated records into 24-bit words and print their mapped bank, row and offset.
+5. **Feedback:** save the estimated cost in JSON and update the MLP in memory. The MLP weights themselves are not persisted between runs.
+
+The current driver supplies only one candidate, so it does not yet compare alternative loop orders, layouts or tile sizes.
 
 ## Build and run
 
-Dependencies (macOS):
+The current source references the `nlohmann/json` headers under `include/nlohmann/json/include`. In this repository, that path is a Git submodule entry but there is no `.gitmodules` mapping, so the dependency is not available in a clean checkout. The build is therefore not reproducible from the commands below until the JSON dependency is made available and the submodule configuration is fixed.
+
+Once the dependency is available, use:
 
 ```bash
-xcode-select --install
-brew install cmake git llvm
+cmake -S . -B build
+cmake --build build
 ```
 
 ```bash
-mkdir -p build && cd build
-cmake ..
-make
-./OptiMap
+(cd build && ./pPIMCompiler)
 ```
 
-This runs the full pipeline on `matrix_mul.ll`: IR parsing, strategy selection and 24-bit code generation.
+The executable is named `pPIMCompiler` by CMake. Run it from the `build` directory because `main.cpp` reads `../matrix_mul.ll`; it writes `nss_memory.json` to the current working directory.
 
 ## Repository structure
 
 ```
 OptiMap/
- ├── data/            # JSON memory store (compiler_memory.json, nss_memory.json)
- ├── include/         # Headers (IR, strategy, NSS, cost model, ...)
- ├── logs/            # ISA traces
- ├── src/             # Source for each module
+ ├── include/         # C++ headers
+ ├── src/             # C++ source
+ ├── matrix_mul.ll    # Sample LLVM IR input
  ├── CMakeLists.txt
- ├── matrix_mul.ll    # Example LLVM IR input
  └── README.md
 ```
 
-## Use cases
+The current program prints its instruction trace to standard output and creates `nss_memory.json` in its working directory; generated data and trace files are not tracked in the repository.
+
+## Intended exploration
 
 - Hardware-software co-design experiments for memory-centric accelerators
 - Simulation and testing of pPIM and similar architectures
@@ -72,7 +66,7 @@ OptiMap/
 
 ## Status
 
-Prototype built within a course hackathon. Tested on matrix multiplication; not yet benchmarked against baseline strategies or run on physical pPIM hardware.
+Prototype built for a Compiler Design coursework hackathon. Exercised on a matrix-multiplication example; not benchmarked against alternative strategies and not run on physical pPIM hardware.
 
 ## License and acknowledgements
 
