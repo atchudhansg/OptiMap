@@ -23,3 +23,12 @@ add_executable(pPIMCompiler
 
 # 3) Explicitly add your "include" directory to the target's include paths
 target_include_directories(pPIMCompiler PRIVATE include)
+
+add_executable(optimap_benchmark
+    benchmarks/strategy_benchmark.cpp
+    src/IRInstruction.cpp
+    src/StrategyGenerator.cpp
+    src/CostEstimator.cpp
+    src/MemoryMapper.cpp
+)
+target_include_directories(optimap_benchmark PRIVATE include)

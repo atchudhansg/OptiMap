@@ -1,4 +1,5 @@
 #include "CostEstimator.hpp"
+#include <array>
 #include <unordered_set>
 
 int CostEstimator::estimateCost(const std::vector<IRInstruction>& irList) const {
@@ -8,7 +9,8 @@ int CostEstimator::estimateCost(const std::vector<IRInstruction>& irList) const 
     int read_ops = 0;
     int write_ops = 0;
 
-    int last_row = -1;
+    std::array<int, 16> last_rows;
+    last_rows.fill(-1);
     int row_switch_penalty = 2; // Penalty for switching row addresses
 
     for (const auto& instr : irList) {
@@ -19,11 +21,13 @@ int CostEstimator::estimateCost(const std::vector<IRInstruction>& irList) const 
         if (instr.toString().find("R: 1") != std::string::npos) read_ops++;
         if (instr.toString().find("W: 1") != std::string::npos) write_ops++;
 
-        // Add penalty if row changes
-        if (((instr.encodeToISA() & 0x1FF) != last_row) && last_row != -1){
+        const unsigned int encoded = instr.encodeToISA();
+        const int bank = (encoded >> 19) & 0xF;
+        const int row = encoded & 0x1FF;
+        if (last_rows[bank] != -1 && row != last_rows[bank]) {
             cost += row_switch_penalty;
         }
-        last_row = instr.encodeToISA() & 0x1FF;
+        last_rows[bank] = row;
     }
 
     // Optional: weight different types

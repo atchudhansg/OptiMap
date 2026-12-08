@@ -26,29 +26,59 @@ Hard-coded dimensions ─▶ Synthetic PROG/EXE records ─▶ 24-bit encoding +
 4. **Address mapping and encoding:** encode generated records into 24-bit words and print their mapped bank, row and offset.
 5. **Feedback:** save the estimated cost in JSON and update the MLP in memory. The MLP weights themselves are not persisted between runs.
 
-The current driver supplies only one candidate, so it does not yet compare alternative loop orders, layouts or tile sizes.
+The application driver supplies one hard-coded candidate. The C++ benchmark below separately exercises the same `StrategyGenerator` and `CostEstimator` classes with alternative loop orders and tile sizes.
 
-## Build and run
+## Build the application
 
-The current source references the `nlohmann/json` headers under `include/nlohmann/json/include`. In this repository, that path is a Git submodule entry but there is no `.gitmodules` mapping, so the dependency is not available in a clean checkout. The build is therefore not reproducible from the commands below until the JSON dependency is made available and the submodule configuration is fixed.
-
-Once the dependency is available, use:
+The application depends on `nlohmann/json`, but its header path is an unmapped Git submodule in this repository. A clean checkout is missing that dependency, so the main application cannot currently be built from the commands below. Once the dependency is restored:
 
 ```bash
 cmake -S . -B build
-cmake --build build
-```
-
-```bash
+cmake --build build --target pPIMCompiler
 (cd build && ./pPIMCompiler)
 ```
 
-The executable is named `pPIMCompiler` by CMake. Run it from the `build` directory because `main.cpp` reads `../matrix_mul.ll`; it writes `nss_memory.json` to the current working directory.
+Run the executable from `build`: `main.cpp` reads `../matrix_mul.ll` and writes `nss_memory.json` to its working directory.
+
+## C++ strategy-cost comparison
+
+This benchmark runs OptiMap's C++ `StrategyGenerator`, `MemoryMapper`, and `CostEstimator`. For square matrix sizes 8, 16, and 32, the generator emits reads for `A[i,k]` and `B[k,j]`, plus one write for each completed `C[i,j]`. The mapper assigns each matrix to a bank and maps its row/column coordinates. The benchmark compares fixed `ijk` without tiling against all six loop orders, with no tiling or applicable tile sizes 4, 8, and 16; it selects the candidate with the lowest estimated cost.
+
+The cost estimator counts instruction costs and row changes independently per bank. These are **model estimates**, not measured runtime, speedup, or physical pPIM results; the model does not simulate arithmetic throughput, concurrency, or hardware timing. The benchmark exercises OptiMap's C++ generation, mapping, and cost-model components directly; it does not invoke the LLVM IR frontend or full application driver.
+
+The benchmark does not depend on `nlohmann/json`. From the repository root, build and run it with:
+
+```bash
+mkdir -p build
+clang++ -std=c++17 -Iinclude \
+  benchmarks/strategy_benchmark.cpp \
+  src/IRInstruction.cpp src/StrategyGenerator.cpp \
+  src/CostEstimator.cpp src/MemoryMapper.cpp \
+  -o build/optimap_benchmark
+./build/optimap_benchmark
+```
+
+The benchmark prints the table. To also update the results in this README:
+
+```bash
+./build/optimap_benchmark --update-readme
+```
+
+Recompile after source changes; earlier benchmark versions scored synthetic rows instead of matrix accesses.
+
+<!-- OPTIMAP_BENCHMARK_START -->
+| Matrix size (N) | Baseline (`ijk`, no tile) estimated cost | Best loop order | Tile size | Best estimated cost | Estimated-cost reduction |
+|---:|---:|---|---:|---:|---:|
+| 8 | 3421 | `ikj` | none | 2525 | 26.2% |
+| 16 | 25917 | `ikj` | none | 18237 | 29.6% |
+| 32 | 201853 | `ikj` | none | 138365 | 31.5% |
+<!-- OPTIMAP_BENCHMARK_END -->
 
 ## Repository structure
 
 ```
 OptiMap/
+ ├── benchmarks/      # C++ strategy-cost benchmark
  ├── include/         # C++ headers
  ├── src/             # C++ source
  ├── matrix_mul.ll    # Sample LLVM IR input
@@ -66,7 +96,7 @@ The current program prints its instruction trace to standard output and creates 
 
 ## Status
 
-Prototype built for a Compiler Design coursework hackathon. Exercised on a matrix-multiplication example; not benchmarked against alternative strategies and not run on physical pPIM hardware.
+Prototype built for a Compiler Design coursework hackathon. The C++ benchmark compares generated instruction-stream cost estimates across loop orders and tile sizes; no physical pPIM hardware or execution-time benchmark is included.
 
 ## License and acknowledgements
 
